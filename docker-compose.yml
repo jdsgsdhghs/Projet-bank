@@ -1,0 +1,93 @@
+
+
+services:
+
+  # ─── Base de données ───────────────────────────────────────
+  db:
+    image: mysql:8.0
+    container_name: mybank_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    networks:
+      - mybank_network
+
+  # ─── Backend Symfony ───────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mybank_backend
+    restart: unless-stopped
+    volumes:
+      - ./backend:/var/www/html
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.0
+      APP_ENV: dev
+      APP_SECRET: ${APP_SECRET}
+    depends_on:
+      - db
+    networks:
+      - mybank_network
+
+  # ─── Frontend React ────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mybank_frontend
+    restart: unless-stopped
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost/api
+    networks:
+      - mybank_network
+
+  # ─── Nginx (reverse proxy) ─────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: mybank_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+      - ./backend/public:/var/www/html/public
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - mybank_network
+
+  # ─── PhpMyAdmin (optionnel) ────────────────────────────────
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: mybank_phpmyadmin
+    environment:
+      PMA_HOST: db
+      PMA_USER: ${MYSQL_USER}
+      PMA_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "8080:80"
+    depends_on:
+      - db
+    networks:
+      - mybank_network
+
+volumes:
+  db_data:
+
+networks:
+  mybank_network:
+    driver: bridge
